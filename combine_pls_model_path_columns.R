@@ -5,9 +5,11 @@ library(png)
 library(grid)
 
 source_dir <- file.path("data_proc", "result_20260921")
-out_dir <- file.path("data_proc", "result_20260921")
+out_dir <- Sys.getenv("PLS_COMBINE_OUT_DIR", unset = file.path("data_proc", "result_20260921"))
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 file_suffix <- Sys.getenv("PLS_COMBINE_SUFFIX")
+# Rasterisation resolution of the column PDFs (use 600 for a print-quality TIFF).
+raster_dpi <- as.integer(Sys.getenv("PLS_COMBINE_DPI", unset = "300"))
 
 source_files <- file.path(
   source_dir,
@@ -25,7 +27,7 @@ png_files <- file.path(temp_dir, paste0("col", 1:3, ".png"))
 for (i in seq_along(source_files)) {
   status <- system2(
     "pdftocairo",
-    c("-png", "-singlefile", "-r", "300", source_files[i],
+    c("-png", "-singlefile", "-r", raster_dpi, source_files[i],
       sub("\\.png$", "", png_files[i]))
   )
   if (status != 0) stop("Failed to rasterize: ", source_files[i])
@@ -92,8 +94,8 @@ writePNG(combined, png_path)
 
 pdf(
   pdf_path,
-  width = sum(panel_widths) / 300,
-  height = target_height / 300,
+  width = sum(panel_widths) / raster_dpi,
+  height = target_height / raster_dpi,
   bg = "white",
   useDingbats = FALSE
 )
@@ -101,6 +103,20 @@ grid.newpage()
 grid.raster(combined, width = unit(1, "npc"), height = unit(1, "npc"),
             interpolate = FALSE)
 dev.off()
+
+# Print-quality TIFF (LZW) for journal submission; needs the 'ragg' package.
+if (requireNamespace("ragg", quietly = TRUE)) {
+  tiff_path <- file.path(out_dir, paste0("pls_model_path_plot_combined", file_suffix, ".tiff"))
+  ragg::agg_tiff(
+    tiff_path, width = sum(panel_widths), height = target_height,
+    units = "px", res = raster_dpi, compression = "lzw", background = "white"
+  )
+  grid.newpage()
+  grid.raster(combined, width = unit(1, "npc"), height = unit(1, "npc"),
+              interpolate = FALSE)
+  dev.off()
+  cat("Saved:", tiff_path, "\n")
+}
 
 cat("Saved:", png_path, "\n")
 cat("Saved:", pdf_path, "\n")
